@@ -8,7 +8,7 @@ spec:
     name: main
     s3Repositories:
       - bucket: pgbackrest-bucket
-        endpoint: http://10.96.57.153:3900
+        endpoint: http://s3:3900
         region: garage
         repoPath: /repo-01
         uriStyle: path
