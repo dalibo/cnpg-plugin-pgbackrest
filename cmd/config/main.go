@@ -51,6 +51,8 @@ func NewCmd() *cobra.Command {
 				return err
 			}
 
+			pgbackrestapi.AddKnownTypes(scheme)
+
 			// initiate a client with cache disabled for stanza and cluster
 			clientOpt := client.Options{
 				Scheme: scheme,
