@@ -52,13 +52,13 @@ func setup() {
 		panic("can't init kubernetes client")
 	}
 	s := kubernetes.InstallSpec{
-		ManifestUrl: "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.29/releases/cnpg-1.29.1.yaml",
+		ManifestUrl: "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml",
 	}
 	if err := cnpg.Install(ctx, *k8sClient, s); err != nil {
 		panic("can't install CNPG")
 	}
 	s = kubernetes.InstallSpec{
-		ManifestUrl: "https://github.com/cert-manager/cert-manager/releases/download/v1.19.1/cert-manager.yaml",
+		ManifestUrl: "https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml",
 	}
 	if err := certmanager.Install(ctx, *k8sClient, s); err != nil {
 		panic("can't install certmanager")
@@ -66,9 +66,11 @@ func setup() {
 	if err = garage.CreateConfigMap(ctx, *k8sClient); err != nil {
 		panic("can't create garage configmap")
 	}
+	// FIXME in some cases garage is installed to close to cert-manager that it goes in timeout and stop the e2e tests
 	if err = garage.Install(ctx, *k8sClient); err != nil {
 		panic("can't install garage")
 	}
+	// FIXME in some cases azurite is installed to close to cert-manager that it goes in timeout and stop the e2e tests
 	if err = azurite.Install(ctx, *k8sClient); err != nil {
 		panic("can't install azurite")
 	}
