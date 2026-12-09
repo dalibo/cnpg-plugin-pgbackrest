@@ -94,7 +94,7 @@ func manifest(
 					Containers: []corev1.Container{
 						{
 							Name:  "garage",
-							Image: "dxflrs/amd64_garage:v2.4.1",
+							Image: "dxflrs/amd64_garage:v2.6.0",
 							Command: []string{
 								"/garage",
 								"server",
