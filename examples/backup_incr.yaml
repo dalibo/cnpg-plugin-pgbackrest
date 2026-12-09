@@ -1,0 +1,13 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: backup-incr
+spec:
+  method: plugin
+  pluginConfiguration:
+    name: pgbackrest.dalibo.com
+    parameters:
+      backupType: incr  # full, diff or incr (default: incr)
+  cluster:
+    name: cluster-sample
