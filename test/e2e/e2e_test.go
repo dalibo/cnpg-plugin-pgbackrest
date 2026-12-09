@@ -530,6 +530,105 @@ func TestCreateAndRestoreInstance(t *testing.T) {
 
 }
 
+func TestBackupTypes(t *testing.T) {
+	log.SetLogger(zap.New(zap.WriteTo(os.Stdout), zap.UseDevMode(true)))
+	k8sClient := mustK8sClient(t)
+	ctx := context.Background()
+	log.FromContext(ctx)
+
+	// first create a secret
+	secret, err := createSecret(ctx, k8sClient, NS, "pgbackrest-s3-secret", _S3_DATA_SECRET)
+	if err != nil {
+		t.Fatalf("failed to create secret: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, secret); err != nil {
+			t.Fatal("can't delete secret")
+		}
+	}()
+
+	// Create a new stanza
+	s, err := pgbackrest.CreateStanzaConfig(
+		ctx,
+		*k8sClient,
+		"stanza-backup-types",
+		NS,
+		garage.NewS3Repositories("stanza-backup-types"),
+		nil,
+		false,
+	)
+	if err != nil {
+		panic(err.Error())
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, s); err != nil {
+			t.Fatal("can't delete stanza")
+		}
+	}()
+
+	// create a test CloudNativePG Cluster
+	// name must be different from previous Cluster to avoid conflict
+	// in pgBackRest stanza
+
+	clusterName := "cluster-backup-types"
+	podName := clusterName + "-1"
+
+	p := map[string]string{
+		"stanzaRef":  "stanza-backup-types",
+		"backupType": "full",
+	}
+
+	c, err := cluster.Create(ctx, k8sClient, NS, clusterName, 1, "100M", p, nil)
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, c); err != nil {
+			t.Fatal("can't delete cluster")
+		}
+	}()
+	if ready, err := k8sClient.PodIsReady(ctx, NS, podName, 150, 3); err != nil {
+		t.Fatalf("error when requesting pod status, %s", err.Error())
+	} else if !ready {
+		t.Fatal("pod not ready")
+	}
+
+	// take a full backup
+	bf := takeBackup(ctx, t, k8sClient, NS, clusterName, "backup-full", p)
+	defer func() {
+		if delErr := k8sClient.Delete(ctx, bf); delErr != nil {
+			t.Fatalf("can't delete backup-full: %v", delErr)
+		}
+	}()
+
+	// take a diff backup
+	p = map[string]string{
+		"stanzaRef":  "stanza-backup-types",
+		"backupType": "diff",
+	}
+
+	bd := takeBackup(ctx, t, k8sClient, NS, clusterName, "backup-diff", p)
+	defer func() {
+		if delErr := k8sClient.Delete(ctx, bd); delErr != nil {
+			t.Fatalf("can't delete backup-diff: %v", delErr)
+		}
+	}()
+
+	// take a incr backup
+	p = map[string]string{
+		"stanzaRef":  "stanza-backup-types",
+		"backupType": "incr",
+	}
+
+	bi := takeBackup(ctx, t, k8sClient, NS, clusterName, "backup-incr", p)
+	defer func() {
+		if delErr := k8sClient.Delete(ctx, bi); delErr != nil {
+			t.Fatalf("can't delete backup-incr: %v", delErr)
+		}
+	}()
+
+}
+
 func TestAzure(t *testing.T) {
 
 	k8sClient := mustK8sClient(t)
