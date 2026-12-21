@@ -107,7 +107,3 @@ backend.
 ### Azure Blob Storage
 
 <CodeBlock language="yaml">{StanzaAzure}</CodeBlock>
-
-<!--
-    vim: spelllang=en spell
-  -->
