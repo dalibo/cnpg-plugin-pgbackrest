@@ -16,6 +16,8 @@ This is an experimental CloudNativePG operator plugin to backup PostgreSQL insta
 - Point-in-Time Recovery
 - Creating secondary based on *Log Shipping*
 
+This plugin uses pgBackRest version 2.60.0.
+
 This plugin is currently only compatible with `s3` and Azure Blob
 storage and have been tested with :
 
