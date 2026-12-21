@@ -6,6 +6,8 @@ package pgbackrest
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	pgbackrestapi "github.com/dalibo/cnpg-i-pgbackrest/api/v1"
 	"github.com/dalibo/cnpg-i-pgbackrest/test/e2e/internal/kubernetes"
@@ -13,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/utils/ptr"
 )
 
@@ -147,4 +150,30 @@ func CreatePluginConfig(
 		return nil, err
 	}
 	return pc, nil
+}
+
+// WaitForStanzaCreated waits until the stanza is created for its current
+// generation.
+func WaitForStanzaCreated(
+	ctx context.Context,
+	k8sClient *kubernetes.K8sClient,
+	name string,
+	ns string,
+	timeout time.Duration,
+) (*pgbackrestapi.Stanza, error) {
+	var stanza *pgbackrestapi.Stanza
+	err := wait.PollUntilContextTimeout(ctx, time.Second, timeout, true,
+		func(ctx context.Context) (bool, error) {
+			s, err := GetStanza(ctx, k8sClient, name, ns)
+			if err != nil {
+				return false, err
+			}
+			stanza = s
+			return s.IsStanzaCreated(), nil
+		},
+	)
+	if err != nil {
+		return stanza, fmt.Errorf("stanza %s/%s not marked as created: %w", ns, name, err)
+	}
+	return stanza, nil
 }
