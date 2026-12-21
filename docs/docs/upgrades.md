@@ -37,7 +37,3 @@ step-by-step guide to upgrading it:
   ``` console
   kubectl get pods cluster-sample-1 -o jsonpath='{.spec.initContainers[*].image}'
   ```
-
-<!--
-    vim: spelllang=en spell
-  -->
