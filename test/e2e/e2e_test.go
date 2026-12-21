@@ -89,6 +89,7 @@ func setup() {
 	}
 }
 
+//nolint:namespace // Le namespace pourrait être modifié dans d'autres tests
 func createSecret(
 	ctx context.Context,
 	k8sClient *kubernetes.K8sClient,
@@ -171,6 +172,7 @@ func TestInstall(t *testing.T) {
 
 }
 
+//nolint:ns // Le namespace pourrait être modifié dans d'autres tests
 func takeBackup(
 	ctx context.Context,
 	t *testing.T,
