@@ -19,6 +19,9 @@ KIND ?= kind
 CONTAINER_TOOL ?= docker
 KIND_CLUSTER ?= e2e-cnpg-pgbackrest
 CONTROLLER_GEN ?= controller-gen
+CNPG_FULL_VERSION ?= 1.30.2
+CNPG_VERSION ?= 1.30
+CERT_MANAGER_VERSION ?= 1.21.3
 
 .PHONY: help
 help: ## Display this help.
@@ -42,6 +45,17 @@ fmt: ## Run go fmt against code.
 vet: ## Run go vet against code.
 	go vet ./...
 
+.PHONY: deploy-garage
+deploy-garage: ## Deploy the Garage S3 server from examples/garage.yaml
+	kubectl apply -f examples/garage.yaml
+
+.PHONY: install-cert-manager
+install-cert-manager: ## Install cert-manager $(CERT_MANAGER_VERSION)
+	kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v$(CERT_MANAGER_VERSION)/cert-manager.yaml
+
+.PHONY: install-cnpg
+install-cnpg: ## Install CloudNativePG $(CNPG_VERSION)
+	kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-$(CNPG_VERSION)/releases/cnpg-$(CNPG_FULL_VERSION).yaml
 
 .PHONY: setup-test-e2e
 setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
