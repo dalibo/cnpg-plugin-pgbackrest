@@ -88,6 +88,14 @@ func (cl K8sClient) Create(
 	return nil
 }
 
+func (cl K8sClient) Update(
+	ctx context.Context,
+	obj client.Object,
+	opts ...client.UpdateOption,
+) error {
+	return cl.client.Update(ctx, obj, opts...)
+}
+
 func (cl K8sClient) Delete(
 	ctx context.Context,
 	obj client.Object,

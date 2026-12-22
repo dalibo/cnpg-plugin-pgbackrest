@@ -24,7 +24,17 @@ import (
 
 	machineryapi "github.com/cloudnative-pg/machinery/pkg/api"
 	"github.com/dalibo/cnpg-i-pgbackrest/internal/utils"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// ConditionStanzaCreated reports that the stanza exists on the repositories,
+// for the spec generation stored in ObservedGeneration.
+const ConditionStanzaCreated = "StanzaCreated"
+
+const (
+	ReasonStanzaCreated       = "Created"
+	ReasonStanzaAlreadyExists = "AlreadyExists"
 )
 
 // +kubebuilder:rbac:groups=pgbackrest.dalibo.com,resources=pluginconfigs,verbs=get;list;watch;create;update;patch;delete
@@ -399,6 +409,14 @@ type Stanza struct {
 	// status defines the observed state of Stanza
 	// +optional
 	Status StanzaStatus `json:"status,omitzero"`
+}
+
+// IsStanzaCreated reports whether the stanza exists for the current generation.
+func (s *Stanza) IsStanzaCreated() bool {
+	c := meta.FindStatusCondition(s.Status.Conditions, ConditionStanzaCreated)
+	return c != nil &&
+		c.Status == metav1.ConditionTrue &&
+		c.ObservedGeneration == s.Generation
 }
 
 // +kubebuilder:object:root=true

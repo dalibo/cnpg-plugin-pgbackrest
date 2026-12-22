@@ -11,8 +11,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	cloudnativepgv1 "github.com/cloudnative-pg/api/pkg/api/v1"
+	pgbackrestapi "github.com/dalibo/cnpg-i-pgbackrest/api/v1"
 	"github.com/dalibo/cnpg-i-pgbackrest/test/e2e/internal/azurite"
 	"github.com/dalibo/cnpg-i-pgbackrest/test/e2e/internal/certmanager"
 	"github.com/dalibo/cnpg-i-pgbackrest/test/e2e/internal/cluster"
@@ -23,9 +25,11 @@ import (
 	"github.com/dalibo/cnpg-i-pgbackrest/test/e2e/internal/pgbackrest"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 )
@@ -220,6 +224,37 @@ func checkRecoveryWindow(
 	}
 }
 
+// checkStanzaCreated waits for the StanzaCreated condition and checks its
+// reason (any valid reason when wantReason is empty).
+func checkStanzaCreated(
+	ctx context.Context,
+	t *testing.T,
+	k8sClient *kubernetes.K8sClient,
+	ns string,
+	name string,
+	wantReason string,
+) *pgbackrestapi.Stanza {
+	t.Helper()
+	stanza, err := pgbackrest.WaitForStanzaCreated(ctx, k8sClient, name, ns, 2*time.Minute)
+	if err != nil {
+		if stanza == nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("%v, generation: %d, conditions: %+v",
+			err, stanza.Generation, stanza.Status.Conditions)
+	}
+	cond := meta.FindStatusCondition(stanza.Status.Conditions, pgbackrestapi.ConditionStanzaCreated)
+	switch {
+	case wantReason != "" && cond.Reason != wantReason:
+		t.Errorf("StanzaCreated reason = %q, want %q", cond.Reason, wantReason)
+	case wantReason == "" &&
+		cond.Reason != pgbackrestapi.ReasonStanzaCreated &&
+		cond.Reason != pgbackrestapi.ReasonStanzaAlreadyExists:
+		t.Errorf("unexpected StanzaCreated reason %q", cond.Reason)
+	}
+	return stanza
+}
+
 // basic verification to ensure we can use our plugin with a cluster
 func TestDeployInstance(t *testing.T) {
 	log.SetLogger(zap.New(zap.WriteTo(os.Stdout), zap.UseDevMode(true)))
@@ -349,6 +384,43 @@ func TestDeployInstance(t *testing.T) {
 		t.Errorf("PVC for pgbackrest spooled WAL not bound")
 	}
 
+	// the first archive call records the stanza creation
+	st := checkStanzaCreated(ctx, t, k8sClient, NS, "stanza", "")
+
+	// a spec change must trigger a new stanza check on the next archive call
+	oldGen := st.Generation
+	if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cur, err := pgbackrest.GetStanza(ctx, k8sClient, "stanza", NS)
+		if err != nil {
+			return err
+		}
+		cur.Spec.Configuration.CustomEnvVar["PGBACKREST_ARCHIVE_TIMEOUT"] = "31"
+		return k8sClient.Update(ctx, cur)
+	}); err != nil {
+		t.Fatalf("can't update stanza spec: %v", err)
+	}
+	if st, err = pgbackrest.GetStanza(ctx, k8sClient, "stanza", NS); err != nil {
+		t.Fatalf("failed to get stanza: %v", err)
+	}
+	if st.Generation <= oldGen {
+		t.Fatalf("stanza generation not incremented: %d -> %d", oldGen, st.Generation)
+	}
+	if _, stderr, err := command.ExecutePSQLInPostgresContainer(
+		ctx,
+		*k8sClient.ClientSet,
+		k8sClient.Cfg,
+		NS,
+		podName,
+		`CREATE TABLE IF NOT EXISTS stanza_gen_test (id int);
+		INSERT INTO stanza_gen_test VALUES (1);
+		SELECT pg_switch_wal();`,
+	); err != nil {
+		t.Fatalf("can't force a WAL switch: %v, stderr: %s", err, stderr)
+	}
+	st = checkStanzaCreated(ctx, t, k8sClient, NS, "stanza", "")
+	if st.Generation <= oldGen {
+		t.Errorf("StanzaCreated not refreshed for the new generation: %d", st.Generation)
+	}
 }
 
 func TestCreateAndRestoreInstance(t *testing.T) {
@@ -691,6 +763,8 @@ func TestAzure(t *testing.T) {
 	} else if !ready {
 		t.Fatal("pod not ready")
 	}
+
+	checkStanzaCreated(ctx, t, k8sClient, NS, stanza, "")
 
 	b := takeBackup(ctx, t, k8sClient, NS, clusterName, "azure-backup-01", p)
 	defer func() {
