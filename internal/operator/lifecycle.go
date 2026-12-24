@@ -267,7 +267,7 @@ func envFromContainer(
 
 func (impl LifecycleImplementation) requestPVC(
 	ctx context.Context,
-	stClass,
+	stClass *string,
 	stSize string,
 	cluster *cnpgv1.Cluster,
 	pod *corev1.Pod,
@@ -288,7 +288,7 @@ func (impl LifecycleImplementation) requestPVC(
 			},
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
-			StorageClassName: &stClass,
+			StorageClassName: stClass,
 			AccessModes: []corev1.PersistentVolumeAccessMode{
 				corev1.ReadWriteOnce,
 			},
@@ -352,7 +352,12 @@ func (impl LifecycleImplementation) injectWALVolume(
 
 	// create a PVC based on plugin config (or WAL size with fallback to 1Gi if required)
 	stSize := getSpoolWALSize(cluster.Spec.WalStorage, pc.Spec.StorageConfig)
-	pvcName, err := impl.requestPVC(ctx, pc.Spec.StorageConfig.StorageClass, stSize, cluster, pod)
+	// storageConfig is optional: a nil class lets Kubernetes use the default StorageClass
+	var stClass *string
+	if pc.Spec.StorageConfig != nil {
+		stClass = &pc.Spec.StorageConfig.StorageClass
+	}
+	pvcName, err := impl.requestPVC(ctx, stClass, stSize, cluster, pod)
 	if err != nil {
 		return err
 	}
