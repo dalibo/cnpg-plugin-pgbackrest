@@ -26,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 )
@@ -349,6 +350,91 @@ func TestDeployInstance(t *testing.T) {
 		t.Errorf("PVC for pgbackrest spooled WAL not bound")
 	}
 
+}
+
+// storageConfig is optional, without it the PVC used to spool WAL must rely on
+// the default StorageClass
+func TestAsyncWithoutStorageConfig(t *testing.T) {
+	log.SetLogger(zap.New(zap.WriteTo(os.Stdout), zap.UseDevMode(true)))
+	k8sClient := mustK8sClient(t)
+	ctx := context.Background()
+
+	secret, err := createSecret(ctx, k8sClient, NS, "pgbackrest-s3-secret", _S3_DATA_SECRET)
+	if err != nil {
+		t.Fatalf("failed to create secret: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, secret); err != nil {
+			t.Fatal("can't delete secret")
+		}
+	}()
+
+	stanza := "stanza-no-storage-config"
+	s, err := pgbackrest.CreateStanzaConfig(
+		ctx,
+		*k8sClient,
+		stanza,
+		NS,
+		garage.NewS3Repositories(stanza),
+		nil,
+		true,
+	)
+	if err != nil {
+		t.Fatalf("failed to create stanza: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, s); err != nil {
+			t.Fatal("can't delete stanza")
+		}
+	}()
+
+	pc := pgbackrest.NewPluginConfig(NS, "plugin-no-storage-config", "500m", "64Mi")
+	pc.Spec.StorageConfig = nil
+	if err := k8sClient.Create(ctx, pc); err != nil {
+		t.Fatalf("failed to create plugin configuration: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, pc); err != nil {
+			t.Fatal("can't delete plugin configuration")
+		}
+	}()
+
+	clusterName := "cluster-no-storage-config"
+	podName := clusterName + "-1"
+	p := map[string]string{
+		"stanzaRef":       stanza,
+		"pluginConfigRef": pc.Name,
+	}
+	c, err := cluster.Create(ctx, k8sClient, NS, clusterName, 1, "100M", p, nil)
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+	defer func() {
+		if err := k8sClient.Delete(ctx, c); err != nil {
+			t.Fatal("can't delete cluster")
+		}
+	}()
+	if ready, err := k8sClient.PodIsReady(ctx, NS, podName, 150, 3); err != nil {
+		t.Fatalf("error when requesting pod status, %s", err.Error())
+	} else if !ready {
+		t.Fatal("pod not ready")
+	}
+
+	pvc := corev1.PersistentVolumeClaim{}
+	if err := k8sClient.Get(
+		ctx,
+		types.NamespacedName{Namespace: NS, Name: podName + "-pgbackrest-spool"},
+		&pvc,
+	); err != nil {
+		t.Fatalf("can't retrieve PVC for pgbackrest spooled WAL: %v", err)
+	}
+	if pvc.Status.Phase != corev1.ClaimBound {
+		t.Errorf("PVC for pgbackrest spooled WAL not bound")
+	}
+	// "standard" is the default StorageClass on Kind
+	if class := ptr.Deref(pvc.Spec.StorageClassName, ""); class != "standard" {
+		t.Errorf("PVC storage class, want: standard, got: %q", class)
+	}
 }
 
 func TestCreateAndRestoreInstance(t *testing.T) {
