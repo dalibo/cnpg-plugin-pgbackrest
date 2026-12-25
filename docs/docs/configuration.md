@@ -32,7 +32,9 @@ of the plugin. For example, it allows to:
   PersistentVolumeClaim (PVC) to store transient data for spooled WAL
   files when running in asynchronous mode. Using a dedicated PVC ensures
   that we don't lose information about processed WAL when operating in
-  asynchronous mode in case the sidecar container crashes.
+  asynchronous mode in case the sidecar container crashes. If
+  `storageConfig` is not set, the PVC uses the default `StorageClass` of
+  the Kubernetes cluster.
 - The `ExporterConfig` setting can be used to add a sidecar container
   dedicated to [pgBackRest
   exporter](https://github.com/woblerr/pgbackrest_exporter) alongside

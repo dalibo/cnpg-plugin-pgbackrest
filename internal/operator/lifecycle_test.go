@@ -10,7 +10,13 @@ import (
 
 	cnpgv1 "github.com/cloudnative-pg/cloudnative-pg/api/v1"
 	pluginv1 "github.com/dalibo/cnpg-i-pgbackrest/api/v1"
+	"github.com/dalibo/cnpg-i-pgbackrest/internal/config"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 func envVarSliceToMap(envVars []corev1.EnvVar) map[string]string {
@@ -166,6 +172,95 @@ func TestGetSpoolWALSize(t *testing.T) {
 			result := getSpoolWALSize(tt.walStor, tt.pluginStorConf)
 			if result != tt.expected {
 				t.Fatalf("expected %q, got %q", tt.expected, result)
+			}
+		})
+	}
+}
+
+func TestInjectWALVolume(t *testing.T) {
+	const namespace = "default"
+	tests := []struct {
+		name          string
+		storageConfig *pluginv1.StorageConfig
+		wantClass     *string
+		wantSize      string
+	}{
+		{
+			name:          "default storage class used when storageConfig is omitted",
+			storageConfig: nil,
+			wantClass:     nil,
+			wantSize:      "1Gi",
+		},
+		{
+			name: "configured storage class and size are used",
+			storageConfig: &pluginv1.StorageConfig{
+				StorageClass: "fast",
+				Size:         "10Gi",
+			},
+			wantClass: ptr.To("fast"),
+			wantSize:  "10Gi",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			if err := corev1.AddToScheme(scheme); err != nil {
+				t.Fatalf("can't register core types: %v", err)
+			}
+			pluginv1.AddKnownTypes(scheme)
+
+			cluster := &cnpgv1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "demo", Namespace: namespace},
+			}
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "demo-1", Namespace: namespace},
+				Spec: corev1.PodSpec{
+					InitContainers: []corev1.Container{{Name: SIDECAR_NAME}},
+				},
+			}
+			impl := LifecycleImplementation{
+				Client: fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(&pluginv1.PluginConfig{
+						ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: namespace},
+						Spec:       pluginv1.PluginConfigSpec{StorageConfig: tt.storageConfig},
+					}).
+					Build(),
+			}
+			pluginConfig := &config.PluginConfiguration{
+				Cluster:         cluster,
+				PluginConfigRef: "shared",
+			}
+
+			if err := impl.injectWALVolume(t.Context(), pluginConfig, pod, cluster); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			var pvc corev1.PersistentVolumeClaim
+			key := types.NamespacedName{Namespace: namespace, Name: "demo-1-pgbackrest-spool"}
+			if err := impl.Client.Get(t.Context(), key, &pvc); err != nil {
+				t.Fatalf("can't get spool PVC: %v", err)
+			}
+			if !reflect.DeepEqual(pvc.Spec.StorageClassName, tt.wantClass) {
+				t.Errorf(
+					"storage class: got %v, want %v",
+					ptr.Deref(pvc.Spec.StorageClassName, "<nil>"),
+					ptr.Deref(tt.wantClass, "<nil>"),
+				)
+			}
+			if got := pvc.Spec.Resources.Requests.Storage().String(); got != tt.wantSize {
+				t.Errorf("size: got %s, want %s", got, tt.wantSize)
+			}
+
+			if len(pod.Spec.Volumes) != 1 ||
+				pod.Spec.Volumes[0].PersistentVolumeClaim == nil ||
+				pod.Spec.Volumes[0].PersistentVolumeClaim.ClaimName != pvc.Name {
+				t.Errorf("spool PVC not added to the pod volumes: %+v", pod.Spec.Volumes)
+			}
+			mounts := pod.Spec.InitContainers[0].VolumeMounts
+			if len(mounts) != 1 || mounts[0].MountPath != "/var/spool/pgbackrest" {
+				t.Errorf("spool volume not mounted in the sidecar: %+v", mounts)
 			}
 		})
 	}
