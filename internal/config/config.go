@@ -26,6 +26,7 @@ type PluginConfiguration struct {
 	StanzaRef         string
 	RecoveryStanzaRef string
 	ReplicaStanzaRef  string
+	BackupStandby     bool
 }
 
 type Plugin struct {
@@ -62,7 +63,8 @@ func getRecovParams(cluster *cnpgv1.Cluster) map[string]string {
 	}
 
 	recoveryExternalCluster, found := cluster.ExternalCluster(recoveryConfig.Source)
-	if !found {
+	if !found || recoveryExternalCluster.PluginConfiguration == nil ||
+		recoveryExternalCluster.PluginConfiguration.Name != metadata.PluginName {
 		// This error should have already been detected
 		// by the validating webhook.
 		return nil
@@ -80,7 +82,7 @@ func getReplicaParams(cluster *cnpgv1.Cluster) map[string]string {
 	replicaSource, found := cluster.ExternalCluster(
 		cluster.Spec.ReplicaCluster.Source,
 	)
-	if !found || replicaSource.PluginConfiguration.Name != metadata.PluginName {
+	if !found || replicaSource.PluginConfiguration == nil || replicaSource.PluginConfiguration.Name != metadata.PluginName {
 		return nil
 	}
 
@@ -101,6 +103,10 @@ func NewFromCluster(cluster *cnpgv1.Cluster) (*PluginConfiguration, error) {
 		*cluster,
 		metadata.PluginName,
 	)
+	standby := helper.Parameters["backupStandby"]
+	if standby != "" && standby != "true" && standby != "false" {
+		return nil, fmt.Errorf("backupStandby must be true or false")
+	}
 	serverName := cluster.Name
 	recovObjName := ""
 	pluginConfigRef := ""
@@ -127,6 +133,7 @@ func NewFromCluster(cluster *cnpgv1.Cluster) (*PluginConfiguration, error) {
 		StanzaRef:         helper.Parameters["stanzaRef"],
 		RecoveryStanzaRef: recovObjName,
 		ReplicaStanzaRef:  repliObjName,
+		BackupStandby:     standby == "true",
 	}
 	return result, nil
 }

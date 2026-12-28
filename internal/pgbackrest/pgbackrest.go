@@ -83,12 +83,16 @@ type PgBackrestRunner struct {
 }
 
 func NewPgBackrest(env []string) *PgBackrestRunner {
+	return NewPgBackrestWithContext(context.Background(), env)
+}
+
+func NewPgBackrestWithContext(ctx context.Context, env []string) *PgBackrestRunner {
 	command := "pgbackrest"
 	return &PgBackrestRunner{
 		baseRunner: baseRunner{
 			command: command,
 			cmdRunner: func(args ...string) CommandExecutor {
-				return &ExecCmd{exec.Command(command, args...)}
+				return &ExecCmd{exec.CommandContext(ctx, command, args...)}
 			},
 			baseEnv: env,
 		},
@@ -226,9 +230,19 @@ func (p *PgBackrestRunner) GetWAL(
 	return p.runBackgroundTask(ctx, []string{"archive-get", walName, dstPath}, nil)
 }
 
+const disableArchiveCommandCheck = "PGBACKREST_ARCHIVE_CHECK=n"
+
 func (p *PgBackrestRunner) Backup(backupType string) error {
-	env := make([]string, 1)
-	env = append(env, "PGBACKREST_ARCHIVE_CHECK=n")
+	return p.backup(backupType, []string{disableArchiveCommandCheck})
+}
+
+// BackupFromStandby requires both the primary and a standby. The caller checks
+// the archived WAL after the backup because CloudNativePG supplies archive_command.
+func (p *PgBackrestRunner) BackupFromStandby(backupType string) error {
+	return p.backup(backupType, []string{disableArchiveCommandCheck, "PGBACKREST_BACKUP_STANDBY=y"})
+}
+
+func (p *PgBackrestRunner) backup(backupType string, env []string) error {
 	if backupType != "" {
 		if backupType != "full" && backupType != "diff" && backupType != "incr" {
 			return fmt.Errorf("invalid backup type %q: must be one of full, diff, incr", backupType)
@@ -293,6 +307,6 @@ func FirstBackup(backups []pgbackrestapi.BackupInfo) *pgbackrestapi.BackupInfo {
 }
 
 func (p *PgBackrestRunner) Restore(ctx context.Context) <-chan error {
-	env := []string{"PGBACKREST_ARCHIVE_CHECK=n"}
+	env := []string{disableArchiveCommandCheck}
 	return p.runBackgroundTask(ctx, []string{"restore"}, env)
 }

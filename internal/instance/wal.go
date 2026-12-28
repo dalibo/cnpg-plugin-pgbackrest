@@ -129,6 +129,9 @@ func (w WALSrvImplementation) Restore(
 		getStanzaRef = func(pc *config.PluginConfiguration) (*types.NamespacedName, error) {
 			return pc.GetRecoveryStanzaRef()
 		}
+	case conf.Cluster.Status.CurrentPrimary != w.InstanceName && conf.StanzaRef != "":
+		// An ordinary streaming standby can recover a segment from its own cluster's archive.
+		getStanzaRef = (*config.PluginConfiguration).GetStanzaRef
 	}
 	if getStanzaRef == nil {
 		return nil, fmt.Errorf("recovery not configured")

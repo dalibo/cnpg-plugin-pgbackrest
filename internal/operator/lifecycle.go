@@ -19,6 +19,7 @@ import (
 	pluginv1 "github.com/dalibo/cnpg-i-pgbackrest/api/v1"
 	"github.com/dalibo/cnpg-i-pgbackrest/internal/config"
 	"github.com/dalibo/cnpg-i-pgbackrest/internal/metadata"
+	"github.com/dalibo/cnpg-i-pgbackrest/internal/pgbackrest"
 	"github.com/dalibo/cnpg-i-pgbackrest/internal/utils"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -476,6 +477,11 @@ func (impl LifecycleImplementation) reconcilePod(
 	// Build the container config using envVars from caller
 	sidecar := corev1.Container{Args: []string{"instance"}}
 	sidecar.Name = "plugin-pgbackrest"
+	if pluginConfig.BackupStandby {
+		sidecar.Ports = []corev1.ContainerPort{{
+			Name: "dalibo-backup", ContainerPort: pgbackrest.StandbyPort, Protocol: corev1.ProtocolTCP,
+		}}
+	}
 	if pc.Spec.Resources != nil {
 		sidecar.Resources = *pc.Spec.Resources
 	}
