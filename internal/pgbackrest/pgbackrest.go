@@ -230,14 +230,16 @@ func (p *PgBackrestRunner) GetWAL(
 	return p.runBackgroundTask(ctx, []string{"archive-get", walName, dstPath}, nil)
 }
 
+const disableArchiveCommandCheck = "PGBACKREST_ARCHIVE_CHECK=n"
+
 func (p *PgBackrestRunner) Backup(backupType string) error {
-	return p.backup(backupType, []string{"PGBACKREST_ARCHIVE_CHECK=n"})
+	return p.backup(backupType, []string{disableArchiveCommandCheck})
 }
 
 // BackupFromStandby requires both the primary and a standby. The caller checks
 // the archived WAL after the backup because CloudNativePG supplies archive_command.
 func (p *PgBackrestRunner) BackupFromStandby(backupType string) error {
-	return p.backup(backupType, []string{"PGBACKREST_ARCHIVE_CHECK=n", "PGBACKREST_BACKUP_STANDBY=y"})
+	return p.backup(backupType, []string{disableArchiveCommandCheck, "PGBACKREST_BACKUP_STANDBY=y"})
 }
 
 func (p *PgBackrestRunner) backup(backupType string, env []string) error {
@@ -305,6 +307,6 @@ func FirstBackup(backups []pgbackrestapi.BackupInfo) *pgbackrestapi.BackupInfo {
 }
 
 func (p *PgBackrestRunner) Restore(ctx context.Context) <-chan error {
-	env := []string{"PGBACKREST_ARCHIVE_CHECK=n"}
+	env := []string{disableArchiveCommandCheck}
 	return p.runBackgroundTask(ctx, []string{"restore"}, env)
 }

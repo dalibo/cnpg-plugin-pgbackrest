@@ -27,30 +27,33 @@ func TestBackupSelectsSecondAzureRepository(t *testing.T) {
 }
 
 func TestStandbyBackupSourceFollowsCurrentPrimary(t *testing.T) {
+	const firstPod = "inventory-1"
+	const secondPod = "inventory-2"
+
 	scheme := runtime.NewScheme()
 	if err := cnpgv1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	request := &cnpgv1.Cluster{
 		ObjectMeta: metav1.ObjectMeta{Name: "inventory", Namespace: "bench", UID: "cluster-id"},
-		Status:     cnpgv1.ClusterStatus{CurrentPrimary: "inventory-1", TargetPrimary: "inventory-1"},
+		Status:     cnpgv1.ClusterStatus{CurrentPrimary: firstPod, TargetPrimary: firstPod},
 	}
 	newPrimary := request.DeepCopy()
-	newPrimary.Status.CurrentPrimary = "inventory-2"
-	newPrimary.Status.TargetPrimary = "inventory-2"
+	newPrimary.Status.CurrentPrimary = secondPod
+	newPrimary.Status.TargetPrimary = secondPod
 	updating := newPrimary.DeepCopy()
-	updating.Status.TargetPrimary = "inventory-1"
+	updating.Status.TargetPrimary = firstPod
 	for _, tt := range []struct {
 		name, pod, wantRole, wantHost string
 		enabled, wantError            bool
 		live                          *cnpgv1.Cluster
 	}{
-		{name: "replica connects through current primary service", pod: "inventory-1", enabled: true, live: newPrimary,
+		{name: "replica connects through current primary service", pod: firstPod, enabled: true, live: newPrimary,
 			wantRole: "standby", wantHost: "inventory-dalibo-backup"},
-		{name: "prefer standby can select primary", pod: "inventory-2", enabled: true, live: newPrimary, wantRole: "primary"},
-		{name: "reject backup during switchover", pod: "inventory-1", enabled: true, live: updating, wantError: true},
-		{name: "reject standby when opt-in is absent", pod: "inventory-2", live: request, wantError: true},
-		{name: "unchanged primary-only backup", pod: "inventory-1", live: request, wantRole: "primary"},
+		{name: "prefer standby can select primary", pod: secondPod, enabled: true, live: newPrimary, wantRole: "primary"},
+		{name: "reject backup during switchover", pod: firstPod, enabled: true, live: updating, wantError: true},
+		{name: "reject standby when opt-in is absent", pod: secondPod, live: request, wantError: true},
+		{name: "unchanged primary-only backup", pod: firstPod, live: request, wantRole: "primary"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			service := BackupServiceImplementation{

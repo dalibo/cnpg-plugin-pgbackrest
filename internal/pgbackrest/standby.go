@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/cloudnative-pg/cloudnative-pg/pkg/postgres"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // StandbyPort is the TLS port served by the Dalibo pgBackRest sidecar.
@@ -39,7 +40,11 @@ func WaitForStandbyBackupWAL(ctx context.Context, env []string, first, last stri
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			log.FromContext(ctx).Error(err, "Could not remove temporary WAL verification files")
+		}
+	}()
 	runner := NewPgBackrestWithContext(ctx, env)
 	segments := []string{first}
 	if last != first {

@@ -22,6 +22,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
+const (
+	backupSourcePrimary = "primary"
+	backupSourceStandby = "standby"
+)
+
 type BackupServiceImplementation struct {
 	Client       client.Client
 	InstanceName string
@@ -138,7 +143,7 @@ func (b BackupServiceImplementation) Backup(
 	}
 	contextLogger.Info("Starting backup", "type", backupType, "source", role, "pod", b.InstanceName)
 	pgb := pgbackrest.NewPgBackrestWithContext(ctx, env)
-	if role == "standby" {
+	if role == backupSourceStandby {
 		err = pgb.BackupFromStandby(backupType)
 	} else {
 		err = pgb.Backup(backupType)
@@ -157,7 +162,7 @@ func (b BackupServiceImplementation) Backup(
 	if lastBackup == nil {
 		return nil, fmt.Errorf("pgBackRest completed the backup without a catalog entry")
 	}
-	if role == "standby" {
+	if role == backupSourceStandby {
 		if err := pgbackrest.WaitForStandbyBackupWAL(ctx, repositoryEnv, lastBackup.Archive.Start, lastBackup.Archive.Stop); err != nil {
 			return nil, err
 		}
@@ -195,7 +200,7 @@ func (b BackupServiceImplementation) backupSource(ctx context.Context, conf *con
 		if primary := conf.Cluster.Status.CurrentPrimary; primary != "" && b.InstanceName != primary {
 			return "", "", fmt.Errorf("backup on a standby requires backupStandby=true")
 		}
-		return "primary", "", nil
+		return backupSourcePrimary, "", nil
 	}
 	var cluster cnpgv1.Cluster
 	if err := b.Client.Get(ctx, client.ObjectKeyFromObject(conf.Cluster), &cluster); err != nil {
@@ -206,12 +211,12 @@ func (b BackupServiceImplementation) backupSource(ctx context.Context, conf *con
 		return "", "", fmt.Errorf("wait for CloudNativePG to settle the primary before backing up")
 	}
 	if b.InstanceName == cluster.Status.CurrentPrimary {
-		return "primary", "", nil
+		return backupSourcePrimary, "", nil
 	}
 	if b.InstanceName == "" || b.PGDataPath == "" {
 		return "", "", fmt.Errorf("standby backup cannot determine local instance or PGDATA")
 	}
-	return "standby", pgbackrest.StandbyServiceName(cluster.Name), nil
+	return backupSourceStandby, pgbackrest.StandbyServiceName(cluster.Name), nil
 }
 
 func waitForPrimaryBackupListener(ctx context.Context, host string) error {
