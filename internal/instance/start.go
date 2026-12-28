@@ -38,6 +38,7 @@ func (c *PgbackrestPluginServer) Start(ctx context.Context) error {
 		backup.RegisterBackupServer(server, BackupServiceImplementation{
 			Client:       c.Client,
 			InstanceName: c.InstanceName,
+			PGDataPath:   c.PGDataPath,
 		})
 		metrics.RegisterMetricsServer(server, &metricsImpl{
 			Client: c.Client,

@@ -173,6 +173,53 @@ pgBackRest plugin:
 
 <CodeBlock language="yaml">{ScheduleBackup}</CodeBlock>
 
+### Backup from a standby
+
+Enable `backupStandby: "true"` in the Dalibo plugin parameters. Configure a
+CloudNativePG-managed Service named `<cluster-name>-dalibo-backup` with the
+`rw` selector. CloudNativePG follows the current primary and includes the
+Service name in the server certificate.
+
+Set `spec.backup.target: prefer-standby` on your Cluster, or `spec.target:
+prefer-standby` on an individual Backup. The plugin runs the backup on the
+instance CloudNativePG selects. If a standby is selected, pgBackRest requires
+both the local standby and the current primary on TCP port 8433. The primary
+coordinates the backup and the standby supplies the bulk of the data.
+
+```yaml
+spec:
+  backup:
+    target: prefer-standby
+  managed:
+    services:
+      additional:
+        - selectorType: rw
+          serviceTemplate:
+            metadata:
+              name: cluster-sample-dalibo-backup
+            spec:
+              ports:
+                - name: pgbackrest
+                  port: 8433
+                  targetPort: 8433
+  plugins:
+    - name: pgbackrest.dalibo.com
+      isWALArchiver: true
+      parameters:
+        stanzaRef: stanza-sample
+        pluginConfigRef: sample-pluginconfig
+        backupStandby: "true"
+```
+
+Allow port 8433 only between pods of the same PostgreSQL cluster. The TLS server
+authenticates the cluster's replication certificate and authorizes it for the
+configured stanza. Set the option on clusters with their own client CA. Keep WAL
+archiving active so pgBackRest can verify the WAL required by each backup.
+
+Check the completed Backup's plugin metadata for `backupSource` and `backupPod`.
+For a planned switchover, wait for CloudNativePG to report a stable primary before
+requesting the next backup.
+
 ## Restore a Cluster
 
 To restore a `Cluster` from a backup, create a new `Cluster` that

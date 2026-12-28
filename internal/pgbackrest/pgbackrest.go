@@ -83,12 +83,16 @@ type PgBackrestRunner struct {
 }
 
 func NewPgBackrest(env []string) *PgBackrestRunner {
+	return NewPgBackrestWithContext(context.Background(), env)
+}
+
+func NewPgBackrestWithContext(ctx context.Context, env []string) *PgBackrestRunner {
 	command := "pgbackrest"
 	return &PgBackrestRunner{
 		baseRunner: baseRunner{
 			command: command,
 			cmdRunner: func(args ...string) CommandExecutor {
-				return &ExecCmd{exec.Command(command, args...)}
+				return &ExecCmd{exec.CommandContext(ctx, command, args...)}
 			},
 			baseEnv: env,
 		},
@@ -227,8 +231,16 @@ func (p *PgBackrestRunner) GetWAL(
 }
 
 func (p *PgBackrestRunner) Backup(backupType string) error {
-	env := make([]string, 1)
-	env = append(env, "PGBACKREST_ARCHIVE_CHECK=n")
+	return p.backup(backupType, []string{"PGBACKREST_ARCHIVE_CHECK=n"})
+}
+
+// BackupFromStandby requires both the primary and a standby. The caller checks
+// the archived WAL after the backup because CloudNativePG supplies archive_command.
+func (p *PgBackrestRunner) BackupFromStandby(backupType string) error {
+	return p.backup(backupType, []string{"PGBACKREST_ARCHIVE_CHECK=n", "PGBACKREST_BACKUP_STANDBY=y"})
+}
+
+func (p *PgBackrestRunner) backup(backupType string, env []string) error {
 	if backupType != "" {
 		if backupType != "full" && backupType != "diff" && backupType != "incr" {
 			return fmt.Errorf("invalid backup type %q: must be one of full, diff, incr", backupType)

@@ -78,6 +78,12 @@ func Start(ctx context.Context) error {
 		setupLog.Error(err, "unable to policy enforcement runnable")
 		return err
 	}
+	if err := mgr.Add(&standbyServer{
+		client:     customCacheClient,
+		clusterKey: client.ObjectKey{Namespace: namespace, Name: clusterName},
+	}); err != nil {
+		return err
+	}
 
 	if err := mgr.Start(ctx); err != nil {
 		return err
